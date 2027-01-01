@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SectionCard } from "@/components/dashboard/section-card";
 import {
@@ -11,67 +12,117 @@ import {
   DetailDrawer,
   DonutChart,
   ModuleKpiGrid,
+  RowActions,
   SearchHint,
   ToneBadge,
 } from "@/components/dashboard/modules/shared";
+import { ConfirmDialog, RecordFormDialog, type FormField } from "@/components/dashboard/modules/record-form-dialog";
 import type { ModulePanelProps } from "@/components/dashboard/modules/types";
 import { CHANNELS } from "@/lib/config";
-import { ORDERS, dayLabels, matchQuery, seededTrend, type OrderRow } from "@/lib/module-data";
+import { dayLabels, matchQuery, seededTrend, type OrderRow } from "@/lib/module-data";
+import { rowKeyOf, useWorkspace } from "@/lib/workspace-store";
 import { formatCurrency, formatNumber, formatPercent } from "@/lib/utils";
 
-const STATUS_OPTIONS = ["全部", "待出貨", "配送中", "已出貨", "已完成", "售後中"];
+const STATUS_OPTIONS = ["全部", "待出貨", "配送中", "已出貨", "已完成", "售後中", "未出貨"];
+const PAY_OPTIONS = ["已付款", "待付款", "已退款"];
+const SHIP_OPTIONS = ["待出貨", "配送中", "已出貨", "已完成", "售後中", "未出貨"];
+const STATUS_COLORS: Record<string, string> = {
+  已完成: "#059669", 待出貨: "#d97706", 配送中: "#0284c7",
+  已出貨: "#6366f1", 未出貨: "#94a3b8", 售後中: "#e11d48",
+};
 
 export function OrdersPanel({ query, onToast, onNavigate }: ModulePanelProps) {
+  const { data, upsert, remove } = useWorkspace();
   const [status, setStatus] = useState("全部");
   const [channel, setChannel] = useState("全部");
   const [selected, setSelected] = useState<OrderRow | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<OrderRow | null>(null);
+  const [confirmKey, setConfirmKey] = useState<string | null>(null);
 
-  const rows = ORDERS.filter(
+  const fields: FormField[] = useMemo(() => [
+    { key: "no", label: "訂單號", required: true, placeholder: "SO-270615-9001" },
+    { key: "channel", label: "渠道", type: "select", options: CHANNELS.map((c) => c.label), required: true },
+    { key: "customer", label: "客戶姓名", required: true },
+    { key: "items", label: "商品件數", type: "number", min: 1, required: true },
+    { key: "amount", label: "訂單金額 (HK$)", type: "number", min: 0, required: true },
+    { key: "pay", label: "付款狀態", type: "select", options: PAY_OPTIONS, required: true },
+    { key: "ship", label: "物流狀態", type: "select", options: SHIP_OPTIONS, required: true },
+    { key: "time", label: "下單時間", placeholder: "06-15 15:00", required: true },
+    { key: "warehouse", label: "出貨倉別", type: "select", options: data.warehouses.map((w) => w.name), required: true },
+  ], [data.warehouses]);
+
+  const rows = data.orders.filter(
     (o) =>
       (status === "全部" || o.ship === status) &&
       (channel === "全部" || o.channel === channel) &&
       matchQuery(query, [o.no, o.customer, o.channel, o.pay, o.ship, o.warehouse]),
   );
 
+  const total = data.orders.length;
+  const pending = data.orders.filter((o) => o.ship === "待出貨").length;
+  const shipping = data.orders.filter((o) => o.ship === "配送中").length;
+  const afterSales = data.orders.filter((o) => o.ship === "售後中" || o.pay === "已退款").length;
+  const onTime = total ? ((total - pending - afterSales) / total) * 100 : 0;
+
   const days = dayLabels(14);
-  const daily = seededTrend(3842, 202, 14, 0.005, 0.34).map((v) => Math.round(v));
+  const daily = seededTrend(Math.max(total, 1), 202, 14, 0.005, 0.34).map((v) => Math.round(v));
+
+  const statusParts = SHIP_OPTIONS.map((s) => ({
+    label: s,
+    value: data.orders.filter((o) => o.ship === s).length,
+    color: STATUS_COLORS[s],
+  })).filter((p) => p.value > 0);
+
+  const submit = (values: Record<string, unknown>) => {
+    const row = values as unknown as OrderRow;
+    upsert("orders", row);
+    onToast(editing ? `已更新訂單「${row.no}」` : `已新增訂單「${row.no}」，圖表與 KPI 已同步`);
+    setEditing(null);
+  };
 
   return (
     <div className="space-y-4">
       <SearchHint query={query} scope="訂單中台" />
       <ModuleKpiGrid
         items={[
-          { label: "今日訂單數", value: "3,842 單", hint: "跨平台已下單", change: 0.942 },
-          { label: "待出貨", value: "1,264 單", hint: "需在 24h 內出庫", change: -0.063 },
-          { label: "配送中", value: "892 單", hint: "在途包裹", change: 0.128 },
-          { label: "售後中", value: "46 單", hint: "退換貨／異常", change: 0.07 },
-          { label: "按時出貨率", value: "98.2%", hint: "24 小時內出庫", change: 0.006 },
+          { label: "已錄入訂單", value: `${formatNumber(total)} 單`, hint: "工作台明細即時統計" },
+          { label: "待出貨", value: `${formatNumber(pending)} 單`, hint: "需在 24h 內出庫" },
+          { label: "配送中", value: `${formatNumber(shipping)} 單`, hint: "在途包裹" },
+          { label: "售後中", value: `${formatNumber(afterSales)} 單`, hint: "退換貨／已退款" },
+          { label: "按時履約率", value: `${onTime.toFixed(1)}%`, hint: "已出貨＋已完成佔比" },
         ]}
       />
 
       <div className="grid gap-4 lg:grid-cols-[3fr_2fr]">
-        <SectionCard title="訂單量與成交額日趨勢" description="近 14 日｜柱狀＝訂單數，浮動顯示成品金額">
+        <SectionCard title="訂單量日趨勢" description="近 14 日｜以工作台已錄入訂單量為基準">
           <BarTrend labels={days} values={daily} formatY={(v) => formatNumber(v)} />
         </SectionCard>
-        <SectionCard title="訂單狀態分佈" description="全渠道進行中與已完成訂單">
-          <DonutChart
-            parts={[
-              { label: "已完成", value: 48210, color: "#059669" },
-              { label: "待出貨", value: 12640, color: "#d97706" },
-              { label: "配送中", value: 8920, color: "#0284c7" },
-              { label: "待付款", value: 1188, color: "#94a3b8" },
-              { label: "售後中", value: 462, color: "#e11d48" },
-            ]}
-            centerTop="58,420"
-            centerSub="總訂單數"
-          />
+        <SectionCard title="訂單狀態分佈" description="依已錄入明細即時聚合">
+          {statusParts.length ? (
+            <DonutChart
+              parts={statusParts}
+              centerTop={formatNumber(total)}
+              centerSub="總訂單數"
+            />
+          ) : (
+            <p className="py-10 text-center text-xs text-slate-400">尚無訂單資料，請按「新增訂單」錄入</p>
+          )}
         </SectionCard>
       </div>
 
       <SectionCard
         title="訂單明細"
-        description={`顯示 ${rows.length} / ${ORDERS.length} 筆｜點擊任一筆查看履約詳情`}
-        actions={<Button size="sm" variant="outline" onClick={() => onToast("已產生「訂單中台」CSV 報表（原型演示）")}>匯出訂單</Button>}
+        description={`顯示 ${rows.length} / ${data.orders.length} 筆｜可新增、編輯或刪除，所有統計即時聯動`}
+        actions={
+          <div className="flex gap-2">
+            <Button size="sm" variant="outline" onClick={() => onToast("已產生「訂單中台」CSV 報表（原型演示）")}>匯出訂單</Button>
+            <Button size="sm" onClick={() => { setEditing(null); setFormOpen(true); }}>
+              <Plus className="h-4 w-4" />
+              新增訂單
+            </Button>
+          </div>
+        }
       >
         <div className="mb-4 flex flex-wrap items-center gap-3">
           <ChipFilter options={STATUS_OPTIONS} value={status} onChange={setStatus} />
@@ -98,8 +149,16 @@ export function OrdersPanel({ query, onToast, onNavigate }: ModulePanelProps) {
             <ToneBadge key="pay" label={o.pay} />,
             <ToneBadge key="ship" label={o.ship} />,
             o.time,
-            <Button key="act" size="sm" variant="outline" onClick={() => setSelected(o)}>查看</Button>,
+            <div key="act" className="flex items-center gap-1">
+              <Button size="sm" variant="outline" onClick={() => setSelected(o)}>查看</Button>
+              <RowActions
+                label="訂單"
+                onEdit={() => { setEditing(o); setFormOpen(true); }}
+                onDelete={() => setConfirmKey(rowKeyOf("orders", o))}
+              />
+            </div>,
           ])}
+          empty="尚無訂單，請新增或從「數據管理」匯入"
         />
       </SectionCard>
 
@@ -109,8 +168,8 @@ export function OrdersPanel({ query, onToast, onNavigate }: ModulePanelProps) {
             {[
               ["付款 → 出庫平均耗時", "3.8 小時"],
               ["出庫 → 簽收平均耗時", "1.6 天"],
-              ["24h 未按時出庫訂單", "12 單"],
-              ["物流異常攔截", "7 單"],
+              ["24h 未按時出庫訂單", `${pending} 單`],
+              ["物流異常攔截", `${afterSales} 單`],
             ].map(([l, v]) => (
               <div key={l} className="flex items-center justify-between py-2.5">
                 <span className="text-slate-600">{l}</span>
@@ -149,12 +208,36 @@ export function OrdersPanel({ query, onToast, onNavigate }: ModulePanelProps) {
           ]}
           actions={
             <>
-              <Button size="sm" onClick={() => onToast(`已觸發「${selected.no}」催出貨／物流查詢`)}>催出貨 / 查物流</Button>
+              <Button size="sm" onClick={() => { setSelected(null); setEditing(selected); setFormOpen(true); }}>編輯訂單</Button>
+              <Button size="sm" variant="outline" onClick={() => onToast(`已觸發「${selected.no}」催出貨／物流查詢`)}>催出貨 / 查物流</Button>
               <Button size="sm" variant="outline" onClick={() => { setSelected(null); onNavigate("tickets"); }}>查看售後工單</Button>
             </>
           }
         />
       ) : null}
+
+      <RecordFormDialog
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        title={editing ? `編輯訂單 ${editing.no}` : "新增訂單"}
+        description="錄入後即時同步 KPI、狀態分佈與日趨勢"
+        fields={fields}
+        initial={editing as unknown as Record<string, unknown>}
+        onSubmit={submit}
+      />
+      <ConfirmDialog
+        open={confirmKey !== null}
+        onOpenChange={(open) => !open && setConfirmKey(null)}
+        title="刪除訂單"
+        description={`確定刪除訂單「${confirmKey}」？此操作會同時更新本模組的 KPI 與圖表。`}
+        onConfirm={() => {
+          if (confirmKey) {
+            remove("orders", confirmKey);
+            onToast(`已刪除訂單「${confirmKey}」`);
+          }
+          setConfirmKey(null);
+        }}
+      />
     </div>
   );
 }

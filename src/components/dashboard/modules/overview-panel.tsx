@@ -7,8 +7,11 @@ import type { ModulePanelProps } from "@/components/dashboard/modules/types";
 import { formatCompact, formatCompactCurrency, formatCurrency, formatNumber, formatPercent, formatRoi } from "@/lib/utils";
 import { dayLabels, matchQuery, seededTrend } from "@/lib/module-data";
 import { MOCK_TODAY, PERIOD_OPTIONS } from "@/lib/config";
+import { getTaskUrgency } from "@/lib/metrics";
+import { useWorkspace } from "@/lib/workspace-store";
 
 export function OverviewPanel({ query, metrics, onToast, onNavigate }: ModulePanelProps) {
+  const { data } = useWorkspace();
   const { totals, channels } = metrics;
   const gmv = totals.gmv * 1.327; // 全店成交額（含非活動歸因），與活動成交額口徑區分
   const orders = Math.max(totals.orders, Math.round(gmv / 374));
@@ -135,14 +138,33 @@ export function OverviewPanel({ query, metrics, onToast, onNavigate }: ModulePan
         >
           <div className="divide-y divide-slate-100 text-xs">
             {[
-              { tag: "逾期", tone: "rose" as const, text: "審核 618 落地頁 B 組文案上線", owner: "李志豪" },
-              { tag: "逾期", tone: "rose" as const, text: "會員日短訊觸達名單校驗", owner: "王曉彤" },
-              { tag: "今日", tone: "rose" as const, text: "確認 618 首日庫存與階梯券面額", owner: "陳美玲" },
-              { tag: "庫存", tone: "amber" as const, text: "18 個 SKU 低於安全庫存，其中 4 個參與 618", owner: "庫存倉" },
-              { tag: "售後", tone: "sky" as const, text: "1 筆高優先級物流異常工單待處理", owner: "售後工單" },
+              ...data.tasks
+                .filter((t) => {
+                  const u = getTaskUrgency(t, MOCK_TODAY);
+                  return (u === "overdue" || u === "today") && t.status !== "已完成";
+                })
+                .slice(0, 3)
+                .map((t) => ({
+                  tag: getTaskUrgency(t, MOCK_TODAY) === "overdue" ? "逾期" : "今日",
+                  tone: "待處理",
+                  text: t.title,
+                  owner: t.owner,
+                })),
+              {
+                tag: "庫存",
+                tone: "低庫存",
+                text: `${data.products.filter((p) => p.stock < 50 || p.status === "低庫存").length} 個 SKU 低於安全庫存，建議前往庫存倉補貨`,
+                owner: "庫存倉",
+              },
+              {
+                tag: "售後",
+                tone: "待處理",
+                text: `${data.tickets.filter((t) => t.status === "待處理" && t.priority === "高").length} 筆高優先級工單待處理`,
+                owner: "售後工單",
+              },
             ].map((r, i) => (
               <div key={i} className="flex items-center gap-2 py-2.5">
-                <ToneBadge label={r.tag === "逾期" ? "待處理" : r.tag === "今日" ? "待處理" : r.tag} />
+                <ToneBadge label={r.tone} />
                 <span className="min-w-0 flex-1 truncate text-slate-700">{r.text}</span>
                 <span className="shrink-0 text-slate-500">{r.owner}</span>
               </div>

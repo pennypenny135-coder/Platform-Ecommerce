@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { X } from "lucide-react";
+import { Pencil, Trash2, X } from "lucide-react";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -436,6 +436,40 @@ export function DetailDrawer({
       </dl>
       {actions ? <div className="mt-6 flex flex-wrap gap-2">{actions}</div> : null}
     </Dialog>
+  );
+}
+
+/** 明細表格列操作：編輯 / 刪除 */
+export function RowActions({
+  onEdit,
+  onDelete,
+  label,
+}: {
+  onEdit: () => void;
+  onDelete: () => void;
+  label?: string;
+}) {
+  return (
+    <div className="flex items-center gap-1">
+      <button
+        type="button"
+        onClick={onEdit}
+        aria-label={`編輯${label ?? "紀錄"}`}
+        title="編輯"
+        className="cursor-pointer rounded-md p-1.5 text-slate-500 hover:bg-indigo-50 hover:text-indigo-700"
+      >
+        <Pencil className="h-3.5 w-3.5" />
+      </button>
+      <button
+        type="button"
+        onClick={onDelete}
+        aria-label={`刪除${label ?? "紀錄"}`}
+        title="刪除"
+        className="cursor-pointer rounded-md p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+      >
+        <Trash2 className="h-3.5 w-3.5" />
+      </button>
+    </div>
   );
 }
 

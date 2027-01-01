@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { Plus } from "lucide-react";
 import { AbTestCards } from "@/components/dashboard/ab-test-cards";
 import { AudienceDonut } from "@/components/dashboard/audience-donut";
 import { BudgetCard } from "@/components/dashboard/budget-card";
@@ -11,6 +12,7 @@ import { CampaignFormDialog } from "@/components/dashboard/campaign-form-dialog"
 import { CampaignList } from "@/components/dashboard/campaign-list";
 import { ChannelRoiChart } from "@/components/dashboard/channel-roi-chart";
 import { CouponFunnelChart } from "@/components/dashboard/coupon-funnel";
+import { DataManagerDialog } from "@/components/dashboard/data-manager-dialog";
 import { DashboardHeader } from "@/components/dashboard/header";
 import { KpiCards } from "@/components/dashboard/kpi-cards";
 import { SectionCard } from "@/components/dashboard/section-card";
@@ -23,29 +25,53 @@ import { InventoryPanel } from "@/components/dashboard/modules/inventory-panel";
 import { CustomersPanel } from "@/components/dashboard/modules/customers-panel";
 import { TicketsPanel } from "@/components/dashboard/modules/tickets-panel";
 import { DataPanel } from "@/components/dashboard/modules/data-panel";
+import { ConfirmDialog, RecordFormDialog, type FormField } from "@/components/dashboard/modules/record-form-dialog";
 import type { ModulePanelProps } from "@/components/dashboard/modules/types";
-import { CAMPAIGN_TYPE_STYLE, CURRENCY_SYMBOL, MOCK_TODAY, PERIOD_OPTIONS } from "@/lib/config";
-import { mockDashboardData, MOCK_CAMPAIGNS, MOCK_TASKS } from "@/lib/mock-data";
+import { CAMPAIGN_TYPE_STYLE, CURRENCY_SYMBOL, MOCK_TODAY, OWNER_OPTIONS, PERIOD_OPTIONS } from "@/lib/config";
+import { mockDashboardData } from "@/lib/mock-data";
 import { buildDashboardMetrics, getCampaignStatus, getTaskUrgency } from "@/lib/metrics";
-import type { Campaign, PeriodKey, TaskItem } from "@/types/dashboard";
+import { rowKeyOf, useWorkspace, WorkspaceProvider } from "@/lib/workspace-store";
+import { Button } from "@/components/ui/button";
+import type { Campaign, PeriodKey, TaskItem, TaskStatus } from "@/types/dashboard";
 
 type CampaignFormValues = Omit<Campaign, "id">;
 
+const TASK_FIELDS: FormField[] = [
+  { key: "title", label: "事項名稱", required: true },
+  { key: "campaignId", label: "關聯活動", type: "select", options: [] },
+  { key: "dueDate", label: "截止日期", type: "date", required: true },
+  { key: "status", label: "狀態", type: "select", options: ["待處理", "進行中", "已完成"], required: true },
+  { key: "owner", label: "負責人", type: "select", options: OWNER_OPTIONS, required: true },
+];
+
 export default function DashboardPage() {
+  return (
+    <WorkspaceProvider>
+      <DashboardShell />
+    </WorkspaceProvider>
+  );
+}
+
+function DashboardShell() {
   /* ---------------- 介面狀態 ---------------- */
   const [activeNav, setActiveNav] = useState<string>(DEFAULT_NAV_KEY);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [period, setPeriod] = useState<PeriodKey>("this_month");
   const [toast, setToast] = useState<string | null>(null);
+  const [dataManagerOpen, setDataManagerOpen] = useState(false);
 
-  /* ---------------- 業務狀態（可寫入層；接 Supabase 時改為 API 呼叫） ---------------- */
-  const [campaigns, setCampaigns] = useState<Campaign[]>(MOCK_CAMPAIGNS);
-  const [tasks, setTasks] = useState<TaskItem[]>(MOCK_TASKS);
+  /* ---------------- 業務資料（由 WorkspaceProvider 統一持久化） ---------------- */
+  const { data, upsert, remove } = useWorkspace();
+  const campaigns = data.campaigns;
+  const tasks = data.tasks;
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingCampaign, setEditingCampaign] = useState<Campaign | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
+  const [taskFormOpen, setTaskFormOpen] = useState(false);
+  const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<{ kind: "campaign" | "task"; key: string; label: string } | null>(null);
 
   // 支援 ?tab=orders 等深連結，便於分享與驗證各模組
   useEffect(() => {
@@ -68,6 +94,11 @@ export default function DashboardPage() {
     [campaigns],
   );
 
+  const taskFields: FormField[] = useMemo(
+    () => [TASK_FIELDS[0], { ...TASK_FIELDS[1], options: ["無關聯活動", ...campaigns.map((c) => c.name)] }, ...TASK_FIELDS.slice(2)],
+    [campaigns],
+  );
+
   // 全局搜尋：即時篩選活動與待辦
   const filteredCampaigns = useMemo(() => {
     if (!query) return campaigns;
@@ -86,8 +117,8 @@ export default function DashboardPage() {
 
   // 所有 KPI / 圖表 / 漏斗 / 預算皆由同一數據源計算，隨時間篩選即時更新
   const metrics = useMemo(
-    () => buildDashboardMetrics(mockDashboardData, campaigns, period, MOCK_TODAY),
-    [campaigns, period],
+    () => buildDashboardMetrics({ ...mockDashboardData, dailyStats: data.dailyStats }, campaigns, period, MOCK_TODAY),
+    [campaigns, data.dailyStats, period],
   );
 
   const performanceById = useMemo(
@@ -124,6 +155,7 @@ export default function DashboardPage() {
       setDetailId(null);
       setSidebarOpen(false);
     },
+    onOpenDataManager: () => setDataManagerOpen(true),
   };
 
   /* ---------------- 事件處理 ---------------- */
@@ -140,24 +172,40 @@ export default function DashboardPage() {
 
   const handleSubmitCampaign = (values: CampaignFormValues, editingId: string | null) => {
     if (editingId) {
-      setCampaigns((prev) => prev.map((c) => (c.id === editingId ? { ...c, ...values } : c)));
+      upsert("campaigns", { ...values, id: editingId });
       setToast(`已更新活動「${values.name}」`);
     } else {
       const created: Campaign = { id: `cmp-${Date.now().toString(36)}`, ...values };
-      setCampaigns((prev) => [created, ...prev]);
+      upsert("campaigns", created);
       setToast(`已建立活動「${values.name}」，已同步至列表與日曆`);
     }
     setFormOpen(false);
   };
 
+  const handleSubmitTask = (values: Record<string, unknown>) => {
+    const campaignName = String(values.campaignId ?? "");
+    const campaignId = campaignName === "無關聯活動" ? null : campaigns.find((c) => c.name === campaignName)?.id ?? null;
+    const row: TaskItem = {
+      id: editingTask?.id ?? `task-${Date.now().toString(36)}`,
+      title: String(values.title ?? ""),
+      campaignId,
+      dueDate: String(values.dueDate ?? MOCK_TODAY),
+      status: String(values.status ?? "待處理") as TaskStatus,
+      owner: String(values.owner ?? ""),
+    };
+    upsert("tasks", row);
+    setToast(editingTask ? `已更新待辦「${row.title}」` : `已新增待辦「${row.title}」`);
+    setEditingTask(null);
+  };
+
   const handleToggleComplete = (task: TaskItem) => {
     const nextStatus = task.status === "已完成" ? "待處理" : "已完成";
-    setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, status: nextStatus } : t)));
+    upsert("tasks", { ...task, status: nextStatus });
     setToast(nextStatus === "已完成" ? `已標記完成：${task.title}` : `已撤回待辦：${task.title}`);
   };
 
   const handleProcessTask = (task: TaskItem) => {
-    setTasks((prev) => prev.map((t) => (t.id === task.id && t.status === "待處理" ? { ...t, status: "進行中" } : t)));
+    upsert("tasks", { ...task, status: task.status === "待處理" ? "進行中" : task.status });
     if (task.campaignId && campaigns.some((c) => c.id === task.campaignId)) {
       setDetailId(task.campaignId);
     } else {
@@ -185,6 +233,8 @@ export default function DashboardPage() {
           urgentTasks={urgentTasks}
           onProcessTask={handleProcessTask}
           resultHint={resultHint}
+          onOpenDataManager={() => setDataManagerOpen(true)}
+          onToast={setToast}
         />
 
         <main className="flex-1 space-y-4 p-4 lg:p-6">
@@ -226,6 +276,7 @@ export default function DashboardPage() {
                 onView={(c) => setDetailId(c.id)}
                 onEdit={openEdit}
                 onCreate={openCreate}
+                onDelete={(c) => setConfirmDelete({ kind: "campaign", key: rowKeyOf("campaigns", c), label: c.name })}
               />
             </SectionCard>
           </div>
@@ -259,12 +310,20 @@ export default function DashboardPage() {
               title="關鍵節點與待辦事項"
               description={`逾期與今日截止以玫紅色高亮｜共 ${filteredTasks.length} 項`}
               contentClassName="pt-2"
+              actions={
+                <Button size="sm" onClick={() => { setEditingTask(null); setTaskFormOpen(true); }}>
+                  <Plus className="h-4 w-4" />
+                  新增待辦
+                </Button>
+              }
             >
               <TaskTable
                 tasks={filteredTasks}
                 campaignNameById={campaignNameById}
                 onProcess={handleProcessTask}
                 onToggleComplete={handleToggleComplete}
+                onEdit={(t) => { setEditingTask(t); setTaskFormOpen(true); }}
+                onDelete={(t) => setConfirmDelete({ kind: "task", key: rowKeyOf("tasks", t), label: t.title })}
               />
             </SectionCard>
             <SectionCard title="近期活動效果" description={`${metrics.period.label}｜依成交額排序（Top 6）`}>
@@ -276,19 +335,52 @@ export default function DashboardPage() {
           )}
 
           <footer className="pb-4 pt-2 text-center text-xs text-slate-400">
-            數據來源：daily_channel_stats（Mock）｜今日基準：{MOCK_TODAY}｜時間篩選：
+            數據來源：daily_channel_stats（本機工作台）｜今日基準：{MOCK_TODAY}｜時間篩選：
             {PERIOD_OPTIONS.map((p) => p.label).join(" / ")}
           </footer>
         </main>
       </div>
 
-      {/* 彈窗：新建 / 編輯 */}
+      {/* 彈窗：新建 / 編輯活動 */}
       <CampaignFormDialog
         open={formOpen}
         onOpenChange={setFormOpen}
         campaign={editingCampaign}
         onSubmit={handleSubmitCampaign}
       />
+
+      {/* 彈窗：新建 / 編輯待辦 */}
+      <RecordFormDialog
+        open={taskFormOpen}
+        onOpenChange={setTaskFormOpen}
+        title={editingTask ? "編輯待辦事項" : "新增待辦事項"}
+        description="待辦會同步至通知面板與活動詳情"
+        fields={taskFields}
+        initial={
+          editingTask
+            ? ({ ...editingTask, campaignId: editingTask.campaignId ? campaignNameById[editingTask.campaignId] ?? "無關聯活動" : "無關聯活動" } as unknown as Record<string, unknown>)
+            : null
+        }
+        onSubmit={handleSubmitTask}
+      />
+
+      {/* 確認：刪除活動 / 待辦 */}
+      <ConfirmDialog
+        open={confirmDelete !== null}
+        onOpenChange={(open) => !open && setConfirmDelete(null)}
+        title={confirmDelete?.kind === "campaign" ? "刪除活動" : "刪除待辦"}
+        description={`確定刪除「${confirmDelete?.label}」？${confirmDelete?.kind === "campaign" ? "關聯的活動日曆與列表會同步移除。" : ""}`}
+        onConfirm={() => {
+          if (confirmDelete) {
+            remove(confirmDelete.kind === "campaign" ? "campaigns" : "tasks", confirmDelete.key);
+            setToast(`已刪除「${confirmDelete.label}」`);
+          }
+          setConfirmDelete(null);
+        }}
+      />
+
+      {/* 彈窗：數據管理（匯入／匯出／清除） */}
+      <DataManagerDialog open={dataManagerOpen} onOpenChange={setDataManagerOpen} onToast={setToast} />
 
       {/* 抽屜：活動詳情 */}
       <CampaignDetailDialog

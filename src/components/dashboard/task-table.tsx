@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, ExternalLink, Undo2 } from "lucide-react";
+import { CheckCircle2, ExternalLink, Pencil, Trash2, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TaskStatusBadge } from "@/components/dashboard/status-badge";
 import { MOCK_TODAY } from "@/lib/config";
@@ -13,11 +13,15 @@ export function TaskTable({
   campaignNameById,
   onProcess,
   onToggleComplete,
+  onEdit,
+  onDelete,
 }: {
   tasks: TaskItem[];
   campaignNameById: Record<string, string>;
   onProcess: (task: TaskItem) => void;
   onToggleComplete: (task: TaskItem) => void;
+  onEdit: (task: TaskItem) => void;
+  onDelete: (task: TaskItem) => void;
 }) {
   return (
     <div className="overflow-x-auto rounded-xl border border-slate-200">
@@ -88,6 +92,24 @@ export function TaskTable({
                           </Button>
                         </>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => onEdit(t)}
+                        aria-label={`編輯待辦 ${t.title}`}
+                        title="編輯"
+                        className="cursor-pointer rounded-md p-1.5 text-slate-400 hover:bg-indigo-50 hover:text-indigo-700"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDelete(t)}
+                        aria-label={`刪除待辦 ${t.title}`}
+                        title="刪除"
+                        className="cursor-pointer rounded-md p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     </div>
                   </td>
                 </tr>

@@ -5,4 +5,5 @@ export interface ModulePanelProps {
   metrics: DashboardMetrics;
   onToast: (message: string) => void;
   onNavigate: (key: string) => void;
+  onOpenDataManager?: () => void;
 }

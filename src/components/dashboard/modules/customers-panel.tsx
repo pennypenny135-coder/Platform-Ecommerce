@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SectionCard } from "@/components/dashboard/section-card";
 import {
@@ -11,82 +12,157 @@ import {
   DonutChart,
   LineTrend,
   ModuleKpiGrid,
+  RowActions,
   SearchHint,
   ToneBadge,
 } from "@/components/dashboard/modules/shared";
+import { ConfirmDialog, RecordFormDialog, type FormField } from "@/components/dashboard/modules/record-form-dialog";
 import type { ModulePanelProps } from "@/components/dashboard/modules/types";
-import { CUSTOMERS, matchQuery, type CustomerRow } from "@/lib/module-data";
-import { formatCurrency, formatNumber } from "@/lib/utils";
+import { CHANNELS, SEGMENTS } from "@/lib/config";
+import { matchQuery, type CustomerRow } from "@/lib/module-data";
+import { rowKeyOf, useWorkspace } from "@/lib/workspace-store";
+import { formatCompactCurrency, formatCurrency, formatNumber, formatPercent } from "@/lib/utils";
 
-const ARPU: Record<string, number> = { 新客拉新: 282, 會員老客: 496, 高潛用戶: 412, 價格敏感: 238, 沉睡喚醒: 164 };
-const REPURCHASE: Record<string, string> = { 新客拉新: "12.4%", 會員老客: "68.2%", 高潛用戶: "41.5%", 價格敏感: "26.8%", 沉睡喚醒: "8.1%" };
+const TIERS = ["鑽石會員", "金卡會員", "銀卡會員", "普通會員"];
+const STATES = ["活躍", "沉睡"];
 
-export function CustomersPanel({ query, metrics, onToast, onNavigate }: ModulePanelProps) {
+const FIELDS: FormField[] = [
+  { key: "id", label: "會員 ID", required: true, placeholder: "C-900001" },
+  { key: "name", label: "姓名", required: true },
+  { key: "tier", label: "會員層級", type: "select", options: TIERS, required: true },
+  { key: "segment", label: "人群分層", type: "select", options: SEGMENTS.map((s) => s.label), required: true },
+  { key: "orders", label: "累計訂單數", type: "number", min: 0, required: true },
+  { key: "spend", label: "累計消費 (HK$)", type: "number", min: 0, required: true },
+  { key: "lastOrder", label: "最近下單日", type: "date", required: true },
+  { key: "channel", label: "常用渠道", type: "select", options: CHANNELS.map((c) => c.label), required: true },
+  { key: "tags", label: "標籤", type: "tags", placeholder: "高價值、禮盒偏好", hint: "以逗號或「、」分隔" },
+  { key: "state", label: "狀態", type: "select", options: STATES, required: true },
+];
+
+export function CustomersPanel({ query, onToast, onNavigate }: ModulePanelProps) {
+  const { data, upsert, remove } = useWorkspace();
   const [segment, setSegment] = useState("全部");
   const [selected, setSelected] = useState<CustomerRow | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<CustomerRow | null>(null);
+  const [confirmKey, setConfirmKey] = useState<string | null>(null);
 
-  const audience = metrics.audience;
-  const segTotal = audience.reduce((s, a) => s + a.count, 0);
-  const rows = CUSTOMERS.filter(
+  const customers = data.customers;
+  const rows = customers.filter(
     (c) =>
       (segment === "全部" || c.segment === segment) &&
       matchQuery(query, [c.id, c.name, c.tier, c.segment, c.channel, ...c.tags]),
   );
+
+  const total = customers.length;
+  const newCount = customers.filter((c) => c.segment === "新客拉新").length;
+  const activeCount = customers.filter((c) => c.state === "活躍").length;
+  const repeatRate = total ? customers.filter((c) => c.orders >= 2).length / total : 0;
+  const totalSpend = customers.reduce((s, c) => s + c.spend, 0);
+
+  const audience = useMemo(() => {
+    return SEGMENTS.map((s) => {
+      const list = customers.filter((c) => c.segment === s.label);
+      const spend = list.reduce((sum, c) => sum + c.spend, 0);
+      return {
+        label: s.label,
+        color: s.color,
+        count: list.length,
+        share: total ? list.length / total : 0,
+        arpu: list.length ? spend / list.length : 0,
+        repeat: list.length ? (list.filter((c) => c.orders >= 2).length / list.length) * 100 : 0,
+      };
+    }).filter((a) => a.count > 0);
+  }, [customers, total]);
+
+  const tierStats = TIERS.map((t) => ({
+    label: t,
+    count: customers.filter((c) => c.tier === t).length,
+    spend: customers.filter((c) => c.tier === t).reduce((s, c) => s + c.spend, 0),
+  }));
+  const maxTier = Math.max(...tierStats.map((t) => t.count), 1);
+
+  const submit = (values: Record<string, unknown>) => {
+    const row = values as unknown as CustomerRow;
+    upsert("customers", row);
+    onToast(editing ? `已更新會員「${row.name}」` : `已新增會員「${row.name}」，人群結構已同步`);
+    setEditing(null);
+  };
 
   return (
     <div className="space-y-4">
       <SearchHint query={query} scope="客戶運營" />
       <ModuleKpiGrid
         items={[
-          { label: "總會員數", value: "386,420", hint: "全渠道去重會員", change: 0.084 },
-          { label: "本月新增會員", value: formatNumber(metrics.totals.segments.newCustomers), hint: "首單轉會員", change: 0.998 },
-          { label: "活躍參與人數", value: formatNumber(segTotal), hint: "本月參與活動獨立用戶", change: 0.998 },
-          { label: "90 天復購率", value: "38.6%", hint: "下單 ≥ 2 次會員佔比", change: 0.021 },
-          { label: "會員成交佔比", value: "72.4%", hint: "會員 GMV ÷ 全店 GMV", change: 0.036 },
+          { label: "已錄入會員", value: formatNumber(total), hint: "工作台會員名單" },
+          { label: "新客拉新", value: formatNumber(newCount), hint: "名單中新客分層" },
+          { label: "活躍會員", value: formatNumber(activeCount), hint: "近 90 天有互動" },
+          { label: "90 天復購率", value: formatPercent(repeatRate), hint: "下單 ≥ 2 次會員佔比" },
+          { label: "名單累計消費", value: formatCompactCurrency(totalSpend), hint: "依已錄入消費金額合計" },
         ]}
       />
 
       <div className="grid gap-4 lg:grid-cols-[3fr_2fr]">
-        <SectionCard title="五大人群參與結構" description={`與活動中心人群口徑一致｜總參與人數 ${formatNumber(segTotal)}`}>
-          <DonutChart
-            parts={audience.map((a) => ({ label: a.label, value: a.count, color: a.color }))}
-            centerTop={formatNumber(segTotal)}
-            centerSub="總參與人數"
-          />
-          <div className="mt-4 overflow-x-auto">
-            <DataTable
-              headers={["人群", "人數", "佔比", "ARPU", "復購率"]}
-              rows={audience.map((a) => [
-                <span key="l" className="flex items-center gap-1.5">
-                  <i className="inline-block h-2 w-2 rounded-sm" style={{ background: a.color }} />
-                  {a.label}
-                </span>,
-                <span key="n" className="text-right tabular-nums">{formatNumber(a.count)}</span>,
-                <span key="s" className="text-right tabular-nums">{(a.share * 100).toFixed(1)}%</span>,
-                <span key="a" className="text-right tabular-nums">HK${ARPU[a.label] ?? "—"}</span>,
-                <span key="r" className="text-right tabular-nums">{REPURCHASE[a.label] ?? "—"}</span>,
-              ])}
-            />
-          </div>
+        <SectionCard title="五大人群參與結構" description="依已錄入會員名單即時聚合">
+          {audience.length ? (
+            <>
+              <DonutChart
+                parts={audience.map((a) => ({ label: a.label, value: a.count, color: a.color }))}
+                centerTop={formatNumber(total)}
+                centerSub="總會員數"
+              />
+              <div className="mt-4 overflow-x-auto">
+                <DataTable
+                  headers={["人群", "人數", "佔比", "ARPU", "復購率"]}
+                  rows={audience.map((a) => [
+                    <span key="l" className="flex items-center gap-1.5">
+                      <i className="inline-block h-2 w-2 rounded-sm" style={{ background: a.color }} />
+                      {a.label}
+                    </span>,
+                    <span key="n" className="text-right tabular-nums">{formatNumber(a.count)}</span>,
+                    <span key="s" className="text-right tabular-nums">{formatPercent(a.share)}</span>,
+                    <span key="a" className="text-right tabular-nums">{formatCurrency(a.arpu)}</span>,
+                    <span key="r" className="text-right tabular-nums">{a.repeat.toFixed(1)}%</span>,
+                  ])}
+                />
+              </div>
+            </>
+          ) : (
+            <p className="py-10 text-center text-xs text-slate-400">尚無會員資料，請按「新增會員」錄入</p>
+          )}
         </SectionCard>
         <SectionCard title="會員等級分佈" description="依近 12 個月累計消費分級">
-          <BarRow label="鑽石會員" value={12} max={100} right="1.2% · 貢獻 31%" />
-          <BarRow label="金卡會員" value={23} max={100} color="#6366f1" right="2.3% · 貢獻 27%" />
-          <BarRow label="銀卡會員" value={31} max={100} color="#0284c7" right="3.1% · 貢獻 21%" />
-          <BarRow label="普通會員" value={100} max={100} color="#94a3b8" right="93.4% · 貢獻 21%" />
+          {tierStats.map((t, i) => (
+            <BarRow
+              key={t.label}
+              label={t.label}
+              value={t.count}
+              max={maxTier}
+              color={["#4f46e5", "#6366f1", "#0284c7", "#94a3b8"][i]}
+              right={`${t.count} 人 · ${formatCompactCurrency(t.spend)}`}
+            />
+          ))}
           <p className="mt-4 rounded-lg bg-slate-50 p-3 text-xs text-slate-500">
-            Top 3.5% 高價值會員貢獻 58% 成交額，建議 618 優先發放專屬階梯券。
+            新增或編輯會員後，等級分佈、ARPU 與復購率會即時重新計算。
           </p>
         </SectionCard>
       </div>
 
       <SectionCard
         title="會員名單"
-        description={`顯示 ${rows.length} / ${CUSTOMERS.length} 位｜點擊會員查看 RFM 與標籤`}
-        actions={<Button size="sm" variant="outline" onClick={() => onToast("已產生「會員分層」CSV 名單（原型演示）")}>匯出名單</Button>}
+        description={`顯示 ${rows.length} / ${customers.length} 位｜可新增、編輯或刪除`}
+        actions={
+          <div className="flex gap-2">
+            <Button size="sm" variant="outline" onClick={() => onToast("已產生「會員分層」CSV 名單（原型演示）")}>匯出名單</Button>
+            <Button size="sm" onClick={() => { setEditing(null); setFormOpen(true); }}>
+              <Plus className="h-4 w-4" />
+              新增會員
+            </Button>
+          </div>
+        }
       >
         <div className="mb-4">
-          <ChipFilter options={["全部", ...audience.map((a) => a.label)]} value={segment} onChange={setSegment} />
+          <ChipFilter options={["全部", ...SEGMENTS.map((a) => a.label)]} value={segment} onChange={setSegment} />
         </div>
         <DataTable
           headers={["會員 ID / 姓名", "層級", "人群分層", "訂單數", "累計消費", "最近下單", "標籤", "狀態", "操作"]}
@@ -102,8 +178,16 @@ export function CustomersPanel({ query, metrics, onToast, onNavigate }: ModulePa
             c.lastOrder,
             <span key="t" className="flex flex-wrap gap-1">{c.tags.map((t) => <span key={t} className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500">{t}</span>)}</span>,
             <ToneBadge key="st" label={c.state} />,
-            <Button key="act" size="sm" variant="outline" onClick={() => setSelected(c)}>查看</Button>,
+            <div key="act" className="flex items-center gap-1">
+              <Button size="sm" variant="outline" onClick={() => setSelected(c)}>查看</Button>
+              <RowActions
+                label="會員"
+                onEdit={() => { setEditing(c); setFormOpen(true); }}
+                onDelete={() => setConfirmKey(rowKeyOf("customers", c))}
+              />
+            </div>,
           ])}
+          empty="尚無會員，請新增或從「數據管理」匯入"
         />
       </SectionCard>
 
@@ -151,9 +235,37 @@ export function CustomersPanel({ query, metrics, onToast, onNavigate }: ModulePa
             { label: "標籤", value: <span className="flex flex-wrap gap-1">{selected.tags.map((t) => <span key={t} className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600">{t}</span>)}</span> },
             { label: "狀態", value: <ToneBadge label={selected.state} /> },
           ]}
-          actions={<Button size="sm" onClick={() => onToast(`已將 ${selected.name} 加入 618 觸達名單`)}>加入 618 觸達名單</Button>}
+          actions={
+            <>
+              <Button size="sm" onClick={() => { setSelected(null); setEditing(selected); setFormOpen(true); }}>編輯會員</Button>
+              <Button size="sm" variant="outline" onClick={() => onToast(`已將 ${selected.name} 加入 618 觸達名單`)}>加入 618 觸達名單</Button>
+            </>
+          }
         />
       ) : null}
+
+      <RecordFormDialog
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        title={editing ? `編輯會員 ${editing.id}` : "新增會員"}
+        description="錄入後同步更新人群結構、等級分佈與復購率"
+        fields={FIELDS}
+        initial={editing as unknown as Record<string, unknown>}
+        onSubmit={submit}
+      />
+      <ConfirmDialog
+        open={confirmKey !== null}
+        onOpenChange={(open) => !open && setConfirmKey(null)}
+        title="刪除會員"
+        description={`確定刪除會員「${confirmKey}」？此操作會同時更新人群與等級統計。`}
+        onConfirm={() => {
+          if (confirmKey) {
+            remove("customers", confirmKey);
+            onToast(`已刪除會員「${confirmKey}」`);
+          }
+          setConfirmKey(null);
+        }}
+      />
     </div>
   );
 }

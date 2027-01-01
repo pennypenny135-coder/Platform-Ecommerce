@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarRange, Eye, Pencil, Plus } from "lucide-react";
+import { CalendarRange, Eye, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CampaignStatusBadge } from "@/components/dashboard/status-badge";
 import { CAMPAIGN_TYPE_STYLE, MOCK_TODAY } from "@/lib/config";
@@ -12,12 +12,14 @@ export function CampaignList({
   campaigns,
   onView,
   onEdit,
+  onDelete,
   onCreate,
   totalCount,
 }: {
   campaigns: Campaign[];
   onView: (campaign: Campaign) => void;
   onEdit: (campaign: Campaign) => void;
+  onDelete: (campaign: Campaign) => void;
   onCreate: () => void;
   totalCount: number;
 }) {
@@ -90,6 +92,15 @@ export function CampaignList({
                           <Pencil className="h-3.5 w-3.5" />
                           編輯
                         </Button>
+                        <button
+                          type="button"
+                          onClick={() => onDelete(c)}
+                          aria-label={`刪除活動 ${c.name}`}
+                          title="刪除活動"
+                          className="cursor-pointer rounded-md p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
                       </div>
                     </td>
                   </tr>

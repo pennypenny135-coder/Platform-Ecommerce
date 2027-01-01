@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, CalendarDays, Menu, Search, X } from "lucide-react";
+import { Bell, CalendarDays, Database, Menu, Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,7 @@ import { getTaskUrgency } from "@/lib/metrics";
 import { cn } from "@/lib/utils";
 import type { PeriodKey, TaskItem } from "@/types/dashboard";
 import { MOCK_TODAY } from "@/lib/config";
+import { AccountMenu } from "@/components/dashboard/account-menu";
 
 export function DashboardHeader({
   search,
@@ -19,6 +20,8 @@ export function DashboardHeader({
   urgentTasks,
   onProcessTask,
   resultHint,
+  onOpenDataManager,
+  onToast,
 }: {
   search: string;
   onSearchChange: (value: string) => void;
@@ -28,6 +31,8 @@ export function DashboardHeader({
   urgentTasks: TaskItem[];
   onProcessTask: (task: TaskItem) => void;
   resultHint: string;
+  onOpenDataManager: () => void;
+  onToast: (message: string) => void;
 }) {
   const [notifyOpen, setNotifyOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -153,11 +158,20 @@ export function DashboardHeader({
             ) : null}
           </div>
 
-          {/* 用戶頭像 */}
+          {/* 數據管理（匯入／匯出／清除） */}
+          <button
+            type="button"
+            onClick={onOpenDataManager}
+            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            aria-label="數據管理：匯入、匯出或清除數據"
+          >
+            <Database className="h-4 w-4 text-indigo-600" />
+            <span className="hidden xl:inline">數據管理</span>
+          </button>
+
+          {/* 帳戶選單 */}
           <div className="flex items-center gap-2 pl-1">
-            <div className="grid h-9 w-9 place-items-center rounded-full bg-slate-900 text-sm font-semibold text-white" aria-label="用戶：林運營">
-              林
-            </div>
+            <AccountMenu onOpenDataManager={onOpenDataManager} onToast={onToast} />
           </div>
         </div>
       </div>
