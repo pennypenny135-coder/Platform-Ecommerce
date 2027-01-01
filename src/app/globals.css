@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --font-sans: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", "Helvetica Neue", Arial, sans-serif;
 }
@@ -18,4 +20,121 @@ html {
 * {
   scrollbar-width: thin;
   scrollbar-color: #cbd5e1 transparent;
+}
+
+/* ============================================================
+   暗黑模式：覆寫 Tailwind 色票，讓既有 class 自動反轉
+   ============================================================ */
+.dark {
+  color-scheme: dark;
+  scrollbar-color: #33445f transparent;
+
+  /* 中性色：低價位轉為深色表面，高價位轉為淺色文字 */
+  --color-slate-50: #0b1220;
+  --color-slate-100: #131c2e;
+  --color-slate-200: #22304a;
+  --color-slate-300: #33445f;
+  --color-slate-400: #7c8da8;
+  --color-slate-500: #94a3b8;
+  --color-slate-600: #cbd5e1;
+  --color-slate-700: #e2e8f0;
+  --color-slate-800: #f1f5f9;
+  --color-slate-900: #f8fafc;
+  --color-slate-950: #ffffff;
+
+  /* white 主要作為卡片／輸入框表面 */
+  --color-white: #131c2e;
+
+  /* 品牌色：加深底色、提亮文字與圖表 */
+  --color-indigo-50: #1e1b4b;
+  --color-indigo-100: #27225c;
+  --color-indigo-200: #3730a3;
+  --color-indigo-300: #818cf8;
+  --color-indigo-400: #818cf8;
+  --color-indigo-500: #818cf8;
+  --color-indigo-600: #4f46e5;
+  --color-indigo-700: #a5b4fc;
+  --color-indigo-800: #c7d2fe;
+  --color-indigo-900: #e0e7ff;
+
+  --color-rose-50: #3b1d26;
+  --color-rose-100: #4c2431;
+  --color-rose-300: #fda4af;
+  --color-rose-400: #fb7185;
+  --color-rose-500: #fb7185;
+  --color-rose-600: #e11d48;
+  --color-rose-700: #fda4af;
+  --color-rose-800: #fecdd3;
+
+  --color-emerald-50: #0d2b22;
+  --color-emerald-100: #133b2f;
+  --color-emerald-500: #34d399;
+  --color-emerald-600: #059669;
+  --color-emerald-700: #6ee7b7;
+  --color-emerald-800: #a7f3d0;
+
+  --color-amber-50: #3b2c12;
+  --color-amber-500: #fbbf24;
+  --color-amber-600: #d97706;
+  --color-amber-700: #fcd34d;
+
+  --color-sky-50: #0c2b3d;
+  --color-sky-500: #38bdf8;
+  --color-sky-600: #0284c7;
+  --color-sky-700: #7dd3fc;
+}
+
+/* 深色按鈕／頭像／Toast 仍需在暗色下保持深色底 */
+.dark .bg-slate-900 {
+  background-color: #0f172a;
+}
+.dark .bg-slate-800 {
+  background-color: #1e293b;
+}
+.dark .bg-slate-700 {
+  background-color: #334155;
+}
+.dark .hover\:bg-slate-700:hover {
+  background-color: #334155;
+}
+.dark .bg-slate-900\/40,
+.dark .bg-slate-900\/35,
+.dark .bg-slate-900\/30,
+.dark .bg-slate-900\/25 {
+  background-color: rgba(2, 6, 23, 0.68);
+}
+
+/* 彩色按鈕與標籤上的白字維持高對比 */
+.dark .text-white {
+  color: #f8fafc;
+}
+.dark .ring-white {
+  --tw-ring-color: #131c2e;
+}
+
+/* 圖表軸線、格線、節點與提示框 */
+.dark .recharts-cartesian-axis-tick text {
+  fill: #94a3b8;
+}
+.dark .recharts-cartesian-grid line,
+.dark .recharts-reference-line line {
+  stroke: #22304a;
+}
+.dark .recharts-legend-item-text {
+  color: #cbd5e1;
+}
+.dark .recharts-tooltip-wrapper > div {
+  background: #131c2e !important;
+  border-color: #22304a !important;
+  color: #e2e8f0 !important;
+}
+.dark svg line[stroke="#f1f5f9"],
+.dark svg line[stroke="#e2e8f0"] {
+  stroke: #22304a;
+}
+.dark svg circle[fill="#fff"] {
+  fill: #131c2e;
+}
+.dark svg text[fill="#64748b"] {
+  fill: #94a3b8;
 }

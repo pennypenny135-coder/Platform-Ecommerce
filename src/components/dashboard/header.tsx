@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import type { PeriodKey, TaskItem } from "@/types/dashboard";
 import { MOCK_TODAY } from "@/lib/config";
 import { AccountMenu } from "@/components/dashboard/account-menu";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 export function DashboardHeader({
   search,
@@ -175,6 +176,9 @@ export function DashboardHeader({
             <Database className="h-4 w-4 text-indigo-600" />
             <span className="hidden xl:inline">數據管理</span>
           </button>
+
+          {/* 外觀切換 */}
+          <ThemeToggle />
 
           {/* 帳戶選單 */}
           <div className="flex items-center gap-2 pl-1">
