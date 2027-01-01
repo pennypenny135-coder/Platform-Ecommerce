@@ -37,14 +37,21 @@ export function DashboardHeader({
   const [notifyOpen, setNotifyOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
 
-  // 點擊外部關閉通知面板
+  // 點擊外部或按 ESC 關閉通知面板
   useEffect(() => {
     if (!notifyOpen) return;
-    const onDown = (e: MouseEvent) => {
+    const onDown = (e: PointerEvent) => {
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setNotifyOpen(false);
     };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setNotifyOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
   }, [notifyOpen]);
 
   return (

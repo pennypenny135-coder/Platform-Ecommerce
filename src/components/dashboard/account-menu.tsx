@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Database, Pencil, UserRound } from "lucide-react";
+import { Check, ChevronDown, Database, Pencil, UserRound, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { ACCOUNT_PRESETS, useWorkspace, type UserProfile } from "@/lib/workspace-store";
@@ -15,11 +15,18 @@ export function AccountMenu({ onOpenDataManager, onToast }: { onOpenDataManager:
 
   useEffect(() => {
     if (!open) return;
-    const onDown = (e: MouseEvent) => {
+    const onDown = (e: PointerEvent) => {
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
     };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
   }, [open]);
 
   const openEdit = () => {
@@ -58,10 +65,20 @@ export function AccountMenu({ onOpenDataManager, onToast }: { onOpenDataManager:
 
         {open ? (
           <div className="absolute right-0 top-12 z-30 w-72 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
-            <div className="border-b border-slate-100 px-4 py-3">
-              <p className="text-sm font-semibold text-slate-900">{data.profile.name}</p>
-              <p className="text-xs text-slate-500">{data.profile.role}</p>
-              <p className="mt-0.5 truncate text-[11px] text-slate-400">{data.profile.email}</p>
+            <div className="flex items-start justify-between gap-2 border-b border-slate-100 px-4 py-3">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-slate-900">{data.profile.name}</p>
+                <p className="truncate text-xs text-slate-500">{data.profile.role}</p>
+                <p className="mt-0.5 truncate text-[11px] text-slate-400">{data.profile.email}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                aria-label="關閉帳戶選單"
+                className="cursor-pointer rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
             <div className="px-2 py-2">
               <button
@@ -154,7 +171,7 @@ export function AccountMenu({ onOpenDataManager, onToast }: { onOpenDataManager:
             />
           </label>
           <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
-            <Button variant="outline" onClick={() => setEditOpen(false)}>取消</Button>
+            <Button variant="outline" onClick={() => { setOpen(false); setEditOpen(false); }}>取消</Button>
             <Button onClick={saveProfile}>儲存帳戶</Button>
           </div>
         </div>
