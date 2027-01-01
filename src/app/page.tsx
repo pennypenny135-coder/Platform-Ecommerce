@@ -14,8 +14,16 @@ import { CouponFunnelChart } from "@/components/dashboard/coupon-funnel";
 import { DashboardHeader } from "@/components/dashboard/header";
 import { KpiCards } from "@/components/dashboard/kpi-cards";
 import { SectionCard } from "@/components/dashboard/section-card";
-import { DEFAULT_NAV_KEY, Sidebar } from "@/components/dashboard/sidebar";
+import { DEFAULT_NAV_KEY, NAV_ITEMS, Sidebar } from "@/components/dashboard/sidebar";
 import { TaskTable } from "@/components/dashboard/task-table";
+import { OverviewPanel } from "@/components/dashboard/modules/overview-panel";
+import { OrdersPanel } from "@/components/dashboard/modules/orders-panel";
+import { ProductsPanel } from "@/components/dashboard/modules/products-panel";
+import { InventoryPanel } from "@/components/dashboard/modules/inventory-panel";
+import { CustomersPanel } from "@/components/dashboard/modules/customers-panel";
+import { TicketsPanel } from "@/components/dashboard/modules/tickets-panel";
+import { DataPanel } from "@/components/dashboard/modules/data-panel";
+import type { ModulePanelProps } from "@/components/dashboard/modules/types";
 import { CAMPAIGN_TYPE_STYLE, CURRENCY_SYMBOL, MOCK_TODAY, PERIOD_OPTIONS } from "@/lib/config";
 import { mockDashboardData, MOCK_CAMPAIGNS, MOCK_TASKS } from "@/lib/mock-data";
 import { buildDashboardMetrics, getCampaignStatus, getTaskUrgency } from "@/lib/metrics";
@@ -38,6 +46,12 @@ export default function DashboardPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editingCampaign, setEditingCampaign] = useState<Campaign | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
+
+  // 支援 ?tab=orders 等深連結，便於分享與驗證各模組
+  useEffect(() => {
+    const tab = new URLSearchParams(window.location.search).get("tab");
+    if (tab && NAV_ITEMS.some((n) => n.key === tab)) setActiveNav(tab);
+  }, []);
 
   // Toast 自動消失
   useEffect(() => {
@@ -94,9 +108,23 @@ export default function DashboardPage() {
 
   const passedChecks = metrics.checks.filter((c) => c.ok).length;
 
+  const activeScope = NAV_ITEMS.find((n) => n.key === activeNav)?.label ?? "活動中心";
   const resultHint = query
-    ? `搜尋「${search.trim()}」：找到 ${filteredCampaigns.length} 個活動、${filteredTasks.length} 項待辦（活動日曆與列表同步篩選）`
+    ? activeNav === DEFAULT_NAV_KEY
+      ? `搜尋「${search.trim()}」：找到 ${filteredCampaigns.length} 個活動、${filteredTasks.length} 項待辦（活動日曆與列表同步篩選）`
+      : `搜尋「${search.trim()}」：已於「${activeScope}」內篩選相符紀錄；可切換其他模組繼續搜尋。`
     : "";
+
+  const moduleProps: ModulePanelProps = {
+    query,
+    metrics,
+    onToast: setToast,
+    onNavigate: (key) => {
+      setActiveNav(key);
+      setDetailId(null);
+      setSidebarOpen(false);
+    },
+  };
 
   /* ---------------- 事件處理 ---------------- */
   const openCreate = () => {
@@ -137,10 +165,10 @@ export default function DashboardPage() {
     }
   };
 
-  const handleNavigate = (key: string, label: string) => {
+  const handleNavigate = (key: string) => {
     setActiveNav(key);
     setSidebarOpen(false);
-    if (key !== DEFAULT_NAV_KEY) setToast(`「${label}」模組即將上線，目前展示「活動中心」`);
+    setDetailId(null);
   };
 
   return (
@@ -171,6 +199,18 @@ export default function DashboardPage() {
             </span>
           </div>
 
+          {activeNav !== DEFAULT_NAV_KEY ? (
+            <>
+              {activeNav === "overview" ? <OverviewPanel {...moduleProps} /> : null}
+              {activeNav === "orders" ? <OrdersPanel {...moduleProps} /> : null}
+              {activeNav === "products" ? <ProductsPanel {...moduleProps} /> : null}
+              {activeNav === "inventory" ? <InventoryPanel {...moduleProps} /> : null}
+              {activeNav === "customers" ? <CustomersPanel {...moduleProps} /> : null}
+              {activeNav === "tickets" ? <TicketsPanel {...moduleProps} /> : null}
+              {activeNav === "data" ? <DataPanel {...moduleProps} /> : null}
+            </>
+          ) : (
+            <>
           {/* 1. 頂部 KPI */}
           <KpiCards kpis={metrics.kpis} />
 
@@ -231,6 +271,9 @@ export default function DashboardPage() {
               <CampaignEffectTable rows={metrics.campaignPerformance.slice(0, 6)} />
             </SectionCard>
           </div>
+
+            </>
+          )}
 
           <footer className="pb-4 pt-2 text-center text-xs text-slate-400">
             數據來源：daily_channel_stats（Mock）｜今日基準：{MOCK_TODAY}｜時間篩選：

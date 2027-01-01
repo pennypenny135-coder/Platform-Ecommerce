@@ -61,7 +61,7 @@ export function DashboardHeader({
             <input
               value={search}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="搜尋活動、待辦、負責人…"
+              placeholder="搜尋活動、訂單、商品、客戶、工單…"
               aria-label="全局搜尋"
               className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 pl-9 pr-8 text-sm text-slate-900 placeholder:text-slate-400 focus-visible:border-indigo-500 focus-visible:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/20"
             />
