@@ -103,7 +103,7 @@ export function DataManagerDialog({
                 <Trash2 className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
                 <div>
                   <p className="text-sm font-semibold text-rose-800">一鍵清除數據</p>
-                  <p className="mt-1 text-xs text-rose-600">清空全部業務資料，保留目前帳戶，從零開始錄入</p>
+                  <p className="mt-1 text-xs text-rose-600">清空全部業務資料與帳戶清單，從零開始錄入</p>
                 </div>
               </button>
               <button
@@ -114,7 +114,7 @@ export function DataManagerDialog({
                 <RotateCcw className="mt-0.5 h-5 w-5 shrink-0 text-slate-600" />
                 <div>
                   <p className="text-sm font-semibold text-slate-900">恢復示範數據</p>
-                  <p className="mt-1 text-xs text-slate-500">重新載入完整示範資料，方便體驗各模組功能</p>
+                  <p className="mt-1 text-xs text-slate-500">重新載入完整示範資料與 3 個示範帳戶，方便體驗功能</p>
                 </div>
               </button>
             </div>
@@ -123,6 +123,10 @@ export function DataManagerDialog({
           <div>
             <p className="mb-2 text-xs font-semibold text-slate-700">各模組資料筆數</p>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div className="flex items-center justify-between rounded-lg border border-indigo-100 bg-indigo-50/60 px-2.5 py-1.5 text-xs">
+                <span className="text-indigo-700">帳戶清單</span>
+                <span className="font-semibold tabular-nums text-indigo-900">{data.accounts.length}</span>
+              </div>
               {(Object.keys(COLLECTION_LABELS) as CollectionKey[]).map((key) => (
                 <div key={key} className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50 px-2.5 py-1.5 text-xs">
                   <span className="text-slate-600">{COLLECTION_LABELS[key]}</span>
@@ -138,7 +142,7 @@ export function DataManagerDialog({
         open={confirmKind === "clear"}
         onOpenChange={(open) => !open && setConfirmKind(null)}
         title="一鍵清除數據"
-        description={`即將清空全部 ${total} 筆業務資料（含活動、訂單、商品、庫存、會員、工單與每日渠道統計），此操作無法復原。建議先按「匯出數據」建立備份。`}
+        description={`即將清空全部 ${total} 筆業務資料（含活動、訂單、商品、庫存、會員、工單與每日渠道統計）及 ${data.accounts.length} 個帳戶，並取消目前身份，此操作無法復原。建議先按「匯出數據」建立備份。`}
         confirmLabel="確認清除全部數據"
         onConfirm={() => {
           clearAll();

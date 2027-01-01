@@ -30,6 +30,7 @@ import type { ABTest, BudgetItem, Campaign, DailyChannelStat, TaskItem } from "@
 export const STORAGE_KEY = "ecom-workbench-v1";
 
 export interface UserProfile {
+  id: string;
   name: string;
   role: string;
   email: string;
@@ -39,6 +40,8 @@ export interface UserProfile {
 export interface WorkspaceData {
   version: 1;
   profile: UserProfile;
+  accounts: UserProfile[];
+  signedIn: boolean;
   campaigns: Campaign[];
   tasks: TaskItem[];
   dailyStats: DailyChannelStat[];
@@ -53,7 +56,7 @@ export interface WorkspaceData {
   reports: ReportRow[];
 }
 
-export type CollectionKey = Exclude<keyof WorkspaceData, "version" | "profile">;
+export type CollectionKey = Exclude<keyof WorkspaceData, "version" | "profile" | "accounts" | "signedIn">;
 export type RowOf<K extends CollectionKey> = WorkspaceData[K][number];
 
 export const COLLECTION_LABELS: Record<CollectionKey, string> = {
@@ -72,6 +75,7 @@ export const COLLECTION_LABELS: Record<CollectionKey, string> = {
 };
 
 const DEFAULT_PROFILE: UserProfile = {
+  id: "acc-lin",
   name: "林運營",
   role: "電商運營主管",
   email: "lin.ops@ecom-hk.example",
@@ -80,9 +84,21 @@ const DEFAULT_PROFILE: UserProfile = {
 
 export const ACCOUNT_PRESETS: UserProfile[] = [
   DEFAULT_PROFILE,
-  { name: "陳美玲", role: "活動與商品負責人", email: "chan.merch@ecom-hk.example", avatar: "陳" },
-  { name: "王曉彤", role: "數據分析師", email: "wong.data@ecom-hk.example", avatar: "王" },
+  { id: "acc-chan", name: "陳美玲", role: "活動與商品負責人", email: "chan.merch@ecom-hk.example", avatar: "陳" },
+  { id: "acc-wong", name: "王曉彤", role: "數據分析師", email: "wong.data@ecom-hk.example", avatar: "王" },
 ];
+
+export function makeProfile(input: Partial<UserProfile>, fallbackId = ""): UserProfile {
+  const name = typeof input.name === "string" && input.name.trim() ? input.name.trim() : "未命名帳戶";
+  const id = typeof input.id === "string" && input.id.trim() ? input.id.trim() : fallbackId || `acc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  return {
+    id,
+    name,
+    role: typeof input.role === "string" ? input.role.trim() : "",
+    email: typeof input.email === "string" ? input.email.trim() : "",
+    avatar: typeof input.avatar === "string" && input.avatar.trim() ? input.avatar.trim().slice(0, 2) : name.slice(0, 1),
+  };
+}
 
 /** 各集合的業務主鍵（支援複合鍵，讓同一套 upsert/remove API 處理全部資料） */
 const ROW_KEY: Record<CollectionKey, (row: never) => string> = {
@@ -110,6 +126,8 @@ function createDefaultWorkspace(): WorkspaceData {
   return {
     version: 1,
     profile: { ...DEFAULT_PROFILE },
+    accounts: ACCOUNT_PRESETS.map((a) => ({ ...a })),
+    signedIn: true,
     campaigns: MOCK_CAMPAIGNS.map((r) => ({ ...r, channels: [...r.channels] })),
     tasks: MOCK_TASKS.map((r) => ({ ...r })),
     dailyStats: MOCK_DAILY_STATS.map((r) => ({ ...r, segments: { ...r.segments } })),
@@ -129,10 +147,12 @@ function createDefaultWorkspace(): WorkspaceData {
   };
 }
 
-function createEmptyWorkspace(profile: UserProfile = DEFAULT_PROFILE): WorkspaceData {
+function createEmptyWorkspace(): WorkspaceData {
   return {
     version: 1,
-    profile: { ...profile },
+    profile: { ...DEFAULT_PROFILE },
+    accounts: [],
+    signedIn: false,
     campaigns: [],
     tasks: [],
     dailyStats: [],
@@ -159,13 +179,24 @@ export function normalizeWorkspace(input: unknown): WorkspaceData | null {
   const fallback = createDefaultWorkspace();
   const next: WorkspaceData = { ...fallback };
 
+  const rawAccounts = Array.isArray(input.accounts) ? input.accounts.filter(isRecord) : null;
+  const accounts = (rawAccounts ?? ACCOUNT_PRESETS).map((a, index) => {
+    const preset = ACCOUNT_PRESETS[index];
+    return makeProfile(a, preset?.id ?? "");
+  });
+  // 去重 id，避免舊資料或手動編輯造成兩個相同 id 的帳戶
+  const seen = new Set<string>();
+  next.accounts = accounts.map((a) => {
+    if (seen.has(a.id)) a = { ...a, id: `${a.id}-${seen.size}` };
+    seen.add(a.id);
+    return a;
+  });
   const p = isRecord(input.profile) ? input.profile : {};
-  next.profile = {
-    name: typeof p.name === "string" && p.name.trim() ? p.name.trim() : DEFAULT_PROFILE.name,
-    role: typeof p.role === "string" && p.role.trim() ? p.role.trim() : DEFAULT_PROFILE.role,
-    email: typeof p.email === "string" ? p.email : DEFAULT_PROFILE.email,
-    avatar: typeof p.avatar === "string" && p.avatar.trim() ? p.avatar.trim().slice(0, 2) : DEFAULT_PROFILE.avatar,
-  };
+  next.profile = makeProfile(p, next.accounts.find((a) => a.name === p.name)?.id ?? DEFAULT_PROFILE.id);
+  next.signedIn = typeof input.signedIn === "boolean" ? input.signedIn : true;
+  if (next.signedIn && !next.accounts.some((a) => a.id === next.profile.id)) {
+    next.signedIn = false;
+  }
 
   for (const key of COLLECTION_KEYS) {
     const value = input[key];
@@ -188,6 +219,10 @@ interface WorkspaceContextValue {
   upsert: <K extends CollectionKey>(key: K, row: RowOf<K>) => void;
   remove: <K extends CollectionKey>(key: K, rowKey: string) => void;
   setProfile: (patch: Partial<UserProfile>) => void;
+  selectAccount: (id: string) => void;
+  signOut: () => void;
+  upsertAccount: (account: UserProfile) => void;
+  removeAccount: (id: string) => void;
   replaceAll: (next: WorkspaceData) => void;
   clearAll: () => void;
   resetDemo: () => void;
@@ -247,18 +282,51 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setProfile = useCallback((patch: Partial<UserProfile>) => {
-    setData((prev) => ({
-      ...prev,
-      profile: {
-        ...prev.profile,
-        ...patch,
-        avatar: patch.avatar ?? (patch.name ? patch.name.trim().slice(0, 1) : prev.profile.avatar),
-      },
-    }));
+    setData((prev) => {
+      const profile = makeProfile({ ...prev.profile, ...patch }, prev.profile.id);
+      const accounts = prev.accounts.map((a) => (a.id === profile.id ? profile : a));
+      return { ...prev, profile, accounts };
+    });
+  }, []);
+
+  const selectAccount = useCallback((id: string) => {
+    setData((prev) => {
+      const found = prev.accounts.find((a) => a.id === id);
+      return found ? { ...prev, profile: { ...found }, signedIn: true } : prev;
+    });
+  }, []);
+
+  const signOut = useCallback(() => {
+    setData((prev) => ({ ...prev, signedIn: false }));
+  }, []);
+
+  const upsertAccount = useCallback((account: UserProfile) => {
+    const normalized = makeProfile(account, account.id);
+    setData((prev) => {
+      const idx = prev.accounts.findIndex((a) => a.id === normalized.id);
+      const accounts = idx >= 0
+        ? prev.accounts.map((a, i) => (i === idx ? normalized : a))
+        : [normalized, ...prev.accounts];
+      const profile = prev.signedIn && prev.profile.id === normalized.id ? { ...normalized } : prev.profile;
+      return { ...prev, accounts, profile };
+    });
+  }, []);
+
+  const removeAccount = useCallback((id: string) => {
+    setData((prev) => {
+      const accounts = prev.accounts.filter((a) => a.id !== id);
+      const isCurrent = prev.profile.id === id;
+      return {
+        ...prev,
+        accounts,
+        profile: isCurrent ? { ...DEFAULT_PROFILE } : prev.profile,
+        signedIn: isCurrent ? false : prev.signedIn,
+      };
+    });
   }, []);
 
   const replaceAll = useCallback((next: WorkspaceData) => setData(next), []);
-  const clearAll = useCallback(() => setData((prev) => createEmptyWorkspace(prev.profile)), []);
+  const clearAll = useCallback(() => setData(createEmptyWorkspace()), []);
   const resetDemo = useCallback(() => setData(createDefaultWorkspace()), []);
 
   const exportJson = useCallback(() => {
@@ -286,8 +354,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<WorkspaceContextValue>(
-    () => ({ data, ready, savedAt, upsert, remove, setProfile, replaceAll, clearAll, resetDemo, exportJson, importJson }),
-    [data, ready, savedAt, upsert, remove, setProfile, replaceAll, clearAll, resetDemo, exportJson, importJson],
+    () => ({ data, ready, savedAt, upsert, remove, setProfile, selectAccount, signOut, upsertAccount, removeAccount, replaceAll, clearAll, resetDemo, exportJson, importJson }),
+    [data, ready, savedAt, upsert, remove, setProfile, selectAccount, signOut, upsertAccount, removeAccount, replaceAll, clearAll, resetDemo, exportJson, importJson],
   );
 
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
